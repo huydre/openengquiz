@@ -8,8 +8,10 @@ import { isSpeechServiceConfigured, synthesizeSpeech, TTS_VOICES } from "@/lib/s
 import { ttsHashPreimage } from "@/lib/speech/tts-cache-key";
 
 const BUCKET = "tts";
-// Bump when the primary voice engine changes so older audio is regenerated.
-const CACHE_PREFIX = "v2";
+// Bump when the primary voice engine changes so older audio is regenerated (v3: Edge voices).
+const CACHE_PREFIX = "v3";
+// Kokoro-only audio (engine=kokoro) keeps its own folder, unaffected by primary engine changes.
+const KOKORO_PREFIX = "v2k";
 const requestSchema = z.object({
   text: z.string().trim().min(1).max(300),
   voice: z.enum(TTS_VOICES).default("af_heart"),
@@ -25,7 +27,7 @@ type Resolved =
   | { kind: "error"; response: Response };
 
 /**
- * Finds or creates MP3 audio for a text. Audio is generated once (openai.fm voices, Kokoro as
+ * Finds or creates MP3 audio for a text. Audio is generated once (Edge neural voices, Kokoro as
  * fallback) and cached in Supabase Storage under a hash of voice + speed + text, so repeated
  * sentences cost nothing. Fallback audio is not cached, so the sentence gets the primary
  * voice once that engine is reachable again.
@@ -42,7 +44,7 @@ async function resolveAudio(input: TtsRequest): Promise<Resolved> {
     return { kind: "error", response: Response.json({ error: "Giọng đọc chưa sẵn sàng." }, { status: 503 }) };
   }
 
-  const path = `${requested === "kokoro" ? `${CACHE_PREFIX}k` : CACHE_PREFIX}/${voice}/${createHash("sha256").update(ttsHashPreimage(voice, text, speed)).digest("hex")}.mp3`;
+  const path = `${requested === "kokoro" ? KOKORO_PREFIX : CACHE_PREFIX}/${voice}/${createHash("sha256").update(ttsHashPreimage(voice, text, speed)).digest("hex")}.mp3`;
   const storage = admin.storage.from(BUCKET);
   const url = storage.getPublicUrl(path).data.publicUrl;
 
@@ -62,7 +64,7 @@ async function resolveAudio(input: TtsRequest): Promise<Resolved> {
     const { audio, engine } = await synthesizeSpeech(text, voice, speed, requested);
     after(async () => {
       // Cache what was asked for; auto-mode fallback audio is skipped so it gets the primary voice later.
-      if (engine === "openai-fm" || requested === "kokoro") {
+      if (engine === "edge" || requested === "kokoro") {
         const { error } = await storage.upload(path, audio, { contentType: "audio/mpeg", upsert: true });
         if (error) console.error("TTS cache upload failed", error.message);
       }

@@ -20,7 +20,7 @@ from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, UploadF
 from fastapi.responses import Response
 from faster_whisper import WhisperModel
 from kokoro_onnx import Kokoro
-from ttsfm import AudioFormat, TTSClient
+import edge_tts
 from pydantic import BaseModel, Field
 
 TOKEN = os.environ.get("SPEECH_API_TOKEN", "")
@@ -154,46 +154,30 @@ class TtsRequest(BaseModel):
     text: str = Field(min_length=1, max_length=500)
     voice: str = "af_heart"
     speed: float = Field(1.0, ge=0.5, le=1.5)
-    # "kokoro" skips openai.fm for low-latency live speech.
+    # "kokoro" skips Edge for callers that want the local engine only.
     engine: str = Field("auto", pattern="^(auto|kokoro)$")
 
 
-# Primary voices come from GPT-4o mini TTS through TTSFM (openai.fm); Kokoro is the fallback.
-# Each Kokoro voice id the app sends maps to an openai.fm voice plus a speaking style.
-TEACHER_STYLE = "Warm, friendly and clear, like a patient English teacher speaking to a learner."
-OPENAI_VOICES = {
-    "af_heart": ("coral", TEACHER_STYLE),
-    "am_michael": ("ash", TEACHER_STYLE),
-    "bf_emma": ("sage", "Speak with a clear British English accent. " + TEACHER_STYLE),
-    "bm_george": ("fable", "Speak with a clear British English accent. " + TEACHER_STYLE),
+# Primary voices are Microsoft Edge's neural "Read aloud" voices (unofficial endpoint, via the
+# edge-tts package); Kokoro is the fallback. Each Kokoro voice id the app sends maps to one.
+EDGE_VOICES = {
+    "af_heart": "en-US-JennyNeural",
+    "am_michael": "en-US-AndrewNeural",
+    "bf_emma": "en-GB-SoniaNeural",
+    "bm_george": "en-GB-RyanNeural",
 }
-TTSFM_ENABLED = os.environ.get("TTSFM_ENABLED", "1") == "1"
-TTSFM_TIMEOUT = float(os.environ.get("TTSFM_TIMEOUT", "8"))
+EDGE_ENABLED = os.environ.get("EDGE_TTS_ENABLED", "1") == "1"
+EDGE_TIMEOUT = float(os.environ.get("EDGE_TTS_TIMEOUT", "8"))
 
 
-@lru_cache(maxsize=1)
-def ttsfm_client() -> TTSClient:
-    return TTSClient(timeout=TTSFM_TIMEOUT, max_retries=0)
-
-
-def change_speed(mp3: bytes, speed: float) -> bytes:
-    """Time-stretches MP3 audio with ffmpeg (pitch kept)."""
-    result = subprocess.run(
-        ["ffmpeg", "-v", "error", "-i", "pipe:0", "-filter:a", f"atempo={speed}", "-b:a", "64k", "-f", "mp3", "pipe:1"],
-        input=mp3, capture_output=True, timeout=20, check=False,
-    )
-    if result.returncode != 0 or not result.stdout:
-        raise RuntimeError("speed change failed")
-    return result.stdout
-
-
-def openai_fm_speech(text: str, voice: str, speed: float) -> bytes:
-    name, style = OPENAI_VOICES[voice]
-    response = ttsfm_client().generate_speech(
-        text=text, voice=name, response_format=AudioFormat.MP3, instructions=style,
-    )
-    audio = response.audio_data
-    return audio if speed == 1 else change_speed(audio, speed)
+async def edge_speech(text: str, voice: str, speed: float) -> bytes:
+    # Edge applies speed itself (pitch kept), so no ffmpeg pass is needed.
+    rate = f"{round((speed - 1) * 100):+d}%"
+    communicate = edge_tts.Communicate(text, EDGE_VOICES[voice], rate=rate, receive_timeout=int(EDGE_TIMEOUT))
+    chunks = [chunk["data"] async for chunk in communicate.stream() if chunk["type"] == "audio"]
+    if not chunks:
+        raise RuntimeError("edge returned no audio")
+    return b"".join(chunks)
 
 
 def kokoro_speech(text: str, voice: str, speed: float) -> bytes:
@@ -209,12 +193,12 @@ async def tts(body: TtsRequest) -> Response:
     if body.voice not in kokoro().get_voices():
         raise HTTPException(status_code=400, detail="unknown voice")
     # The engine header lets the app cache only primary-engine audio.
-    if TTSFM_ENABLED and body.engine == "auto" and body.voice in OPENAI_VOICES:
+    if EDGE_ENABLED and body.engine == "auto" and body.voice in EDGE_VOICES:
         try:
-            audio = await asyncio.to_thread(openai_fm_speech, body.text, body.voice, body.speed)
-            return Response(content=audio, media_type="audio/mpeg", headers={"x-tts-engine": "openai-fm"})
-        except Exception as error:  # network, rate limit or format change: fall back to Kokoro
-            print(f"ttsfm failed, using kokoro: {type(error).__name__}", flush=True)
+            audio = await asyncio.wait_for(edge_speech(body.text, body.voice, body.speed), EDGE_TIMEOUT)
+            return Response(content=audio, media_type="audio/mpeg", headers={"x-tts-engine": "edge"})
+        except Exception as error:  # blocked, rate limited or protocol change: fall back to Kokoro
+            print(f"edge tts failed, using kokoro: {type(error).__name__}", flush=True)
     async with jobs:
         audio = await asyncio.to_thread(kokoro_speech, body.text, body.voice, body.speed)
     return Response(content=audio, media_type="audio/mpeg", headers={"x-tts-engine": "kokoro"})

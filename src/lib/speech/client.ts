@@ -3,7 +3,7 @@ import { z } from "zod";
 
 /**
  * Client for the self-hosted speech service (services/speech): pronunciation scoring with
- * Pronunciada, TTS (openai.fm voices with Kokoro fallback) and speech to text. Server-only: the service token must never reach the browser.
+ * Pronunciada, TTS (Edge neural voices with Kokoro fallback) and speech to text. Server-only: the service token must never reach the browser.
  */
 
 const TIMEOUT_MS = 30_000;
@@ -100,8 +100,8 @@ export async function assessPronunciation(
   return pronunciationResultSchema.parse(await response.json());
 }
 
-/** Which engine produced the audio: GPT-4o mini TTS via openai.fm (primary) or Kokoro (fallback). */
-export type TtsEngine = "openai-fm" | "kokoro";
+/** Which engine produced the audio: Microsoft Edge neural voices (primary) or Kokoro (fallback). */
+export type TtsEngine = "edge" | "kokoro";
 
 /** Synthesizes speech as MP3 bytes. */
 export async function synthesizeSpeech(
@@ -115,7 +115,7 @@ export async function synthesizeSpeech(
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ text, voice, speed, engine }),
   });
-  const used: TtsEngine = response.headers.get("x-tts-engine") === "openai-fm" ? "openai-fm" : "kokoro";
+  const used: TtsEngine = response.headers.get("x-tts-engine") === "edge" ? "edge" : "kokoro";
   return { audio: await response.arrayBuffer(), engine: used };
 }
 

@@ -2,6 +2,7 @@ import { appendFileSync, existsSync, readFileSync } from "node:fs";
 import { parseArgs } from "node:util";
 import { createAdminClient } from "../src/lib/supabase/admin";
 import { GiphyRateLimitError, searchGiphy } from "../src/lib/media/giphy";
+import { systemCardSetIds } from "./system-card-sets";
 
 /**
  * Adds GIFs to course and curated path vocabulary. Existing images stay untouched, including
@@ -23,14 +24,7 @@ async function main() {
   const supabase = createAdminClient();
   if (!supabase || !apiKey) throw new Error("Configure Supabase and GIPHY_API_KEY.");
 
-  const [lessons, paths] = await Promise.all([
-    supabase.from("course_lessons").select("set_id"),
-    supabase.from("learning_paths").select("id").eq("owner_id", process.env.SEED_CONTENT_OWNER_ID ?? ""),
-  ]);
-  if (lessons.error || paths.error) throw new Error(lessons.error?.message ?? paths.error?.message);
-  const pathItems = paths.data.length ? await supabase.from("path_items").select("set_id").in("path_id", paths.data.map(({ id }) => id)) : { data: [], error: null };
-  if (pathItems.error) throw new Error(pathItems.error.message);
-  const setIds = [...new Set([...lessons.data.map((lesson) => lesson.set_id), ...pathItems.data.map((item) => item.set_id)])];
+  const setIds = await systemCardSetIds(supabase);
 
   const cards: { id: string; term: string; part_of_speech: string | null }[] = [];
   if (setIds.length) for (let from = 0; ; from += 1000) {

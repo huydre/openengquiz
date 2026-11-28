@@ -1,15 +1,15 @@
 "use client";
 
 /**
- * Plays natural pronunciation audio. Short text (a word, a phrase or one sentence) streams straight
- * from Google Translate's speech endpoint, measured at about 0.3 s from Vietnam; longer text and any
- * Google failure go through GET /api/tts (Kokoro, cached in Storage; `fast` skips straight to Kokoro).
- * The browser's speechSynthesis is the last resort when neither source plays.
+ * Plays natural pronunciation audio from GET /api/tts: Microsoft Edge neural voices generated on the
+ * speech service (Kokoro when Edge fails), cached in Supabase Storage so repeats play from the CDN.
+ * If that route fails, short text (a word, a phrase or one sentence) streams from Google Translate's
+ * speech endpoint, and the browser's speechSynthesis is the last resort.
  * `playTts` fires and forgets; `playTtsTrack` returns a handle so callers (e.g. TutorNarration)
  * can await the outcome, pause, resume and stop.
  *
- * Speed is applied exactly once: Google audio plays at `speed` via playbackRate, Kokoro synthesizes
- * at `speed` so server audio plays at rate 1, and the speechSynthesis fallback sets `utterance.rate`.
+ * Speed is applied exactly once: the server synthesizes at `speed` so its audio plays at rate 1,
+ * Google audio plays at `speed` via playbackRate, and the speechSynthesis fallback sets `utterance.rate`.
  */
 
 import { ttsCacheKey } from "./tts-cache-key";
@@ -22,11 +22,10 @@ export type TtsOutcome = "ended" | "stopped" | "failed";
 
 const VOICE_BY_ACCENT: Record<TtsAccent, string> = { "en-US": "af_heart", "en-GB": "bf_emma" };
 const prefetched = new Set<string>();
-// Google's endpoint takes at most 200 characters; multi-sentence text keeps the app's own voice.
+// Google's endpoint takes at most 200 characters, so it only backs up words and single sentences.
 const GOOGLE_MAX_CHARS = 200;
-const warmGoogle = new Map<string, HTMLAudioElement>();
 
-/** A word, a phrase or a single sentence: short enough for the fast Google voice. */
+/** A word, a phrase or a single sentence: short enough for the Google fallback voice. */
 export function isShortTtsText(text: string): boolean {
   const trimmed = text.trim();
   return trimmed.length > 0 && trimmed.length <= GOOGLE_MAX_CHARS && !/[.!?]\s+\S/.test(trimmed);
@@ -46,9 +45,8 @@ let current: TtsPlayback | null = null;
  * Direct audio URL: the route answers with a redirect to the cached file or the fresh MP3,
  * so an <audio> element starts streaming without an extra JSON round trip.
  */
-export function ttsUrl(text: string, accent: TtsAccent = "en-US", speed = 1, fast = false): string {
+export function ttsUrl(text: string, accent: TtsAccent = "en-US", speed = 1): string {
   const params = new URLSearchParams({ text: text.trim(), voice: VOICE_BY_ACCENT[accent], speed: String(speed) });
-  if (fast) params.set("engine", "kokoro");
   return `/api/tts?${params}`;
 }
 
@@ -56,25 +54,13 @@ export function ttsUrl(text: string, accent: TtsAccent = "en-US", speed = 1, fas
  * Warms the server cache and the browser HTTP cache for a line that will be played soon
  * (e.g. the tutor's next sentence), so its playback starts instantly.
  */
-export function prefetchTts(text: string, options: { accent?: TtsAccent; speed?: number; fast?: boolean } = {}) {
+export function prefetchTts(text: string, options: { accent?: TtsAccent; speed?: number } = {}) {
   const trimmed = text.trim();
   if (!trimmed) return;
-  if (isShortTtsText(trimmed)) {
-    const url = googleTtsUrl(trimmed, options.accent);
-    if (!warmGoogle.has(url)) {
-      // Keep a small pool of preloaded elements; the oldest is dropped first.
-      if (warmGoogle.size >= 8) warmGoogle.delete(warmGoogle.keys().next().value!);
-      const audio = new Audio();
-      audio.preload = "auto";
-      audio.src = url;
-      warmGoogle.set(url, audio);
-    }
-    return;
-  }
-  const key = `${options.fast ? "fast\n" : ""}${ttsCacheKey(VOICE_BY_ACCENT[options.accent ?? "en-US"], trimmed, options.speed ?? 1)}`;
+  const key = ttsCacheKey(VOICE_BY_ACCENT[options.accent ?? "en-US"], trimmed, options.speed ?? 1);
   if (prefetched.has(key)) return;
   prefetched.add(key);
-  void fetch(ttsUrl(trimmed, options.accent, options.speed, options.fast), { credentials: "same-origin" })
+  void fetch(ttsUrl(trimmed, options.accent, options.speed), { credentials: "same-origin" })
     .then((response) => { if (!response.ok) prefetched.delete(key); return response.arrayBuffer(); })
     .catch(() => prefetched.delete(key));
 }
@@ -141,7 +127,7 @@ function audioPlayback(audio: HTMLAudioElement): TtsPlayback {
  */
 export function playTtsTrack(
   text: string,
-  options: { accent?: TtsAccent; speed?: number; fast?: boolean; onState?: (state: TtsState) => void } = {},
+  options: { accent?: TtsAccent; speed?: number; onState?: (state: TtsState) => void } = {},
 ): TtsPlayback {
   const accent = options.accent ?? "en-US";
   const speed = options.speed ?? 1;
@@ -184,19 +170,16 @@ export function playTtsTrack(
     },
   };
 
-  // Sources in order: Google for short text, then the app's /api/tts, then the browser voice.
-  const short = isShortTtsText(trimmed);
+  // Sources in order: the app's /api/tts (Edge), Google for short text, then the browser voice.
   const sources: { url: string; rate: number }[] = [
-    ...(short ? [{ url: googleTtsUrl(trimmed, accent), rate: speed }] : []),
-    { url: ttsUrl(trimmed, accent, speed, options.fast), rate: 1 },
+    { url: ttsUrl(trimmed, accent, speed), rate: 1 },
+    ...(isShortTtsText(trimmed) ? [{ url: googleTtsUrl(trimmed, accent), rate: speed }] : []),
   ];
 
   void (async () => {
     for (const source of sources) {
       if (stopped || settled) { settle("stopped"); return; }
-      const warm = warmGoogle.get(source.url);
-      if (warm) warmGoogle.delete(source.url);
-      const audio = warm ?? new Audio(source.url);
+      const audio = new Audio(source.url);
       audio.playbackRate = source.rate;
       inner = audioPlayback(audio);
       try {
