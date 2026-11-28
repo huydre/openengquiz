@@ -102,16 +102,14 @@ export function createCallReplyAudio({
   accent = "en-US",
   speed = 1,
   play = (text, onPlaying) =>
-    // Live replies use the low-latency engine; cached lesson audio keeps the primary voice.
     playTtsTrack(text, {
       accent,
       speed,
-      fast: true,
       onState: (state) => {
         if (state === "playing") onPlaying();
       },
     }),
-  prefetch = (text) => prefetchTts(text, { accent, speed, fast: true }),
+  prefetch = (text) => prefetchTts(text, { accent, speed }),
 }: CallReplyAudioOptions): CallReplyAudio {
   const queue: SentenceQueue = {
     pending: [],
