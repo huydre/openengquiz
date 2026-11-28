@@ -12,7 +12,8 @@
  * Google audio plays at `speed` via playbackRate, and the speechSynthesis fallback sets `utterance.rate`.
  */
 
-import { ttsCacheKey } from "./tts-cache-key";
+import { sha256Hex } from "./sha256-hex";
+import { ttsCacheKey, ttsHashPreimage } from "./tts-cache-key";
 
 export type TtsAccent = "en-US" | "en-GB";
 export type TtsSpeed = 0.75 | 0.9 | 1;
@@ -40,6 +41,23 @@ export function googleTtsUrl(text: string, accent: TtsAccent = "en-US"): string 
   return `https://translate.google.com/translate_tts?${params}`;
 }
 let current: TtsPlayback | null = null;
+
+// Must match CACHE_PREFIX in GET /api/tts: the folder holding the primary engine's cached audio.
+const TTS_CACHE_PREFIX = "v3";
+
+/**
+ * Public Storage URL where /api/tts caches this text's audio. Playing it directly skips the route
+ * (auth and lookup, about 1 s) for audio that already exists; a missing file fails fast (404).
+ */
+export function cachedTtsUrl(text: string, accent: TtsAccent = "en-US", speed = 1): string | null {
+  const base = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  if (!base) return null;
+  const voice = VOICE_BY_ACCENT[accent];
+  // Same normalisation as the route, so the hash names the same file.
+  const normalised = text.trim().replace(/\s+/g, " ");
+  const hash = sha256Hex(ttsHashPreimage(voice, normalised, speed));
+  return `${base.replace(/\/$/, "")}/storage/v1/object/public/tts/${TTS_CACHE_PREFIX}/${voice}/${hash}.mp3`;
+}
 
 /**
  * Direct audio URL: the route answers with a redirect to the cached file or the fresh MP3,
@@ -170,8 +188,12 @@ export function playTtsTrack(
     },
   };
 
-  // Sources in order: the app's /api/tts (Edge), Google for short text, then the browser voice.
+  // Sources in order: cached audio straight from the CDN, the app's /api/tts (generates with
+  // Edge), Google for short text, then the browser voice. Built synchronously so the first
+  // play() still runs inside the tap that started it.
+  const cached = cachedTtsUrl(trimmed, accent, speed);
   const sources: { url: string; rate: number }[] = [
+    ...(cached ? [{ url: cached, rate: 1 }] : []),
     { url: ttsUrl(trimmed, accent, speed), rate: 1 },
     ...(isShortTtsText(trimmed) ? [{ url: googleTtsUrl(trimmed, accent), rate: speed }] : []),
   ];
