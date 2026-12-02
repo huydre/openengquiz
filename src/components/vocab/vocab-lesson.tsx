@@ -20,6 +20,8 @@ export type LessonCard = {
   example_en: string | null;
   example_vi: string | null;
   synonyms: string[] | null;
+  antonyms?: string[] | null;
+  notes?: string | null;
   image_url?: string | null;
 };
 
@@ -275,11 +277,11 @@ function WordDetails({ card, accent }: { card: LessonCard; accent: TtsAccent }) 
         </div>
       ) : null}
 
-      {synonyms.length ? (
-        <div className="space-y-2">
-          <p className="text-muted-foreground text-xs font-extrabold tracking-wide uppercase">Từ đồng nghĩa</p>
+      {([["Từ đồng nghĩa", synonyms], ["Từ trái nghĩa", card.antonyms?.filter(Boolean) ?? []]] as const).map(([label, words]) => words.length ? (
+        <div key={label} className="space-y-2">
+          <p className="text-muted-foreground text-xs font-extrabold tracking-wide uppercase">{label}</p>
           <div className="flex flex-wrap gap-2">
-            {synonyms.map((word) => (
+            {words.map((word) => (
               <button
                 key={word}
                 type="button"
@@ -291,6 +293,13 @@ function WordDetails({ card, accent }: { card: LessonCard; accent: TtsAccent }) 
               </button>
             ))}
           </div>
+        </div>
+      ) : null)}
+
+      {card.notes ? (
+        <div className="bg-accent/15 space-y-1 rounded-2xl p-4">
+          <p className="text-muted-foreground text-xs font-extrabold tracking-wide uppercase">Ghi chú</p>
+          <p className="font-semibold whitespace-pre-line">{card.notes}</p>
         </div>
       ) : null}
     </div>

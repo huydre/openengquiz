@@ -23,7 +23,12 @@ type DraftCard = {
   ipa: string;
   part_of_speech: string;
   example_en: string;
+  example_vi: string;
   synonyms: string;
+  antonyms: string;
+  notes: string;
+  /** Kept from an imported file; the editor has no field for it but it is saved with the card. */
+  definition_en?: string;
   image_url?: string;
 };
 type Draft = { title: string; description: string; visibility: SetInput["visibility"]; cards: DraftCard[]; suggest: boolean };
@@ -33,7 +38,7 @@ const DRAFT_KEY = "openengquiz:new-set-draft";
 const MAX_CARDS = 500;
 
 // Initial cards use fixed keys so server and client render the same ids; later cards are client-only.
-const newCard = (key: string = crypto.randomUUID()): DraftCard => ({ key, term: "", definition_vi: "", ipa: "", part_of_speech: "", example_en: "", synonyms: "" });
+const newCard = (key: string = crypto.randomUUID()): DraftCard => ({ key, term: "", definition_vi: "", ipa: "", part_of_speech: "", example_en: "", example_vi: "", synonyms: "", antonyms: "", notes: "" });
 const emptyDraft = (): Draft => ({ title: "", description: "", visibility: "private", cards: [newCard("first"), newCard("second"), newCard("third")], suggest: true });
 const isBlank = (card: DraftCard) => !card.term.trim() && !card.definition_vi.trim();
 
@@ -52,7 +57,11 @@ export function NewSetEditor() {
   useEffect(() => {
     try {
       const saved = localStorage.getItem(DRAFT_KEY);
-      if (saved) setDraft({ ...emptyDraft(), ...(JSON.parse(saved) as Draft) });
+      if (saved) {
+        const restored = JSON.parse(saved) as Draft;
+        // Drafts saved before a field existed get it empty.
+        setDraft({ ...emptyDraft(), ...restored, cards: (restored.cards ?? emptyDraft().cards).map((card) => ({ ...newCard(card.key), ...card })) });
+      }
     } catch {
       // A corrupt draft is ignored.
     }
@@ -77,7 +86,12 @@ export function NewSetEditor() {
         ipa: card.ipa ?? "",
         part_of_speech: card.part_of_speech ?? "",
         example_en: card.example_en ?? "",
+        example_vi: card.example_vi ?? "",
         synonyms: (card.synonyms ?? []).join("; "),
+        antonyms: (card.antonyms ?? []).join("; "),
+        notes: card.notes ?? "",
+        definition_en: card.definition_vi ? card.definition_en ?? undefined : undefined,
+        image_url: card.image_url ?? undefined,
       }));
       return { ...old, cards: [...kept, ...imported].slice(0, MAX_CARDS) };
     });
@@ -175,7 +189,11 @@ export function NewSetEditor() {
           ipa: card.ipa || null,
           part_of_speech: card.part_of_speech || null,
           example_en: card.example_en || null,
+          example_vi: card.example_vi || null,
+          definition_en: card.definition_en || null,
           synonyms: card.synonyms.split(/[;,]/).map((item) => item.trim()).filter(Boolean),
+          antonyms: card.antonyms.split(/[;,]/).map((item) => item.trim()).filter(Boolean),
+          notes: card.notes.trim() || null,
           image_url: card.image_url || null,
         })),
       });
@@ -383,7 +401,10 @@ function CardRow({ card, index, total, lookup, invalid, onChange, onLookup, onTe
             <OptionalField id={`${id}-ipa`} label="Phát âm" placeholder="VD: /ˈbɒrəʊ/" value={card.ipa} onChange={(ipa) => onChange({ ipa })} className={box} />
             <OptionalField id={`${id}-pos`} label="Loại từ" placeholder="VD: noun, verb..." value={card.part_of_speech} onChange={(part_of_speech) => onChange({ part_of_speech })} className={box} />
             <OptionalField id={`${id}-ex`} label="Ví dụ" placeholder="Câu ví dụ tiếng Anh" value={card.example_en} onChange={(example_en) => onChange({ example_en })} className={box} lang="en" />
+            <OptionalField id={`${id}-exvi`} label="Dịch ví dụ" placeholder="Nghĩa tiếng Việt của câu ví dụ" value={card.example_vi} onChange={(example_vi) => onChange({ example_vi })} className={box} />
             <OptionalField id={`${id}-syn`} label="Từ đồng nghĩa" placeholder="Cách nhau bằng dấu chấm phẩy (;)" value={card.synonyms} onChange={(synonyms) => onChange({ synonyms })} className={box} lang="en" />
+            <OptionalField id={`${id}-ant`} label="Từ trái nghĩa" placeholder="Cách nhau bằng dấu chấm phẩy (;)" value={card.antonyms} onChange={(antonyms) => onChange({ antonyms })} className={box} lang="en" />
+            <OptionalField id={`${id}-note`} label="Ghi chú" placeholder="Cách dùng, lỗi hay gặp, mẹo nhớ..." value={card.notes} onChange={(notes) => onChange({ notes })} className={box} wide />
           </div>
         </div>
         <div className="flex shrink-0 flex-col items-center gap-1 pt-5">
@@ -402,7 +423,7 @@ function CardRow({ card, index, total, lookup, invalid, onChange, onLookup, onTe
   );
 }
 
-function OptionalField({ id, label, placeholder, value, onChange, className, lang }: {
+function OptionalField({ id, label, placeholder, value, onChange, className, lang, wide = false }: {
   id: string;
   label: string;
   placeholder: string;
@@ -410,9 +431,11 @@ function OptionalField({ id, label, placeholder, value, onChange, className, lan
   onChange: (value: string) => void;
   className: string;
   lang?: string;
+  /** Spans both columns of the field grid. */
+  wide?: boolean;
 }) {
   return (
-    <div>
+    <div className={wide ? "md:col-span-2" : undefined}>
       <label htmlFor={id} className="mb-1 block text-sm font-extrabold">
         {label} <span className="text-muted-foreground font-semibold">(tuỳ chọn)</span>
       </label>

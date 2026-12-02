@@ -9,5 +9,7 @@ export type CardRecord = {
   example_en: string | null;
   example_vi: string | null;
   synonyms: string[];
+  antonyms?: string[];
+  notes?: string | null;
   image_url?: string | null;
 };

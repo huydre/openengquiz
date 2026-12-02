@@ -36,7 +36,7 @@ async function SharedSetContent({ params }: { params: Promise<{ id: string }> })
     .eq("id", id).in("visibility", ["unlisted", "public"]).maybeSingle();
   if (!set) notFound();
   const { data: cards, error } = await supabase.from("cards")
-    .select("id, position, term, definition_vi, definition_en, part_of_speech, ipa, example_en, example_vi, synonyms")
+    .select("id, position, term, definition_vi, definition_en, part_of_speech, ipa, example_en, example_vi, synonyms, antonyms, notes")
     .eq("set_id", id).order("position").order("created_at").order("id");
 
   return (

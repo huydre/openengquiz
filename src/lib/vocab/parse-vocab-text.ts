@@ -63,7 +63,7 @@ export function parseVocabText(text: string, { termSeparator = "tab", cardSepara
     const result = parseVocabRows(rows, fieldSeparator === "\t" && rows.some((row) => row.length > 2));
     return { ...result, title: null };
   } catch (error) {
-    return { cards: [], columns: {}, title: null, skipped: [{
+    return { cards: [], columns: {}, extraColumns: [], title: null, skipped: [{
       row: error instanceof DelimitedError ? error.row : 1,
       reason: error instanceof Error ? error.message : "Không đọc được nội dung dán.",
     }] };
