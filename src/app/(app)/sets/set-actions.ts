@@ -79,7 +79,7 @@ export async function duplicateSet(id: string): Promise<ActionResult> {
     .select("title, description, tags, cover_url").eq("id", id).eq("owner_id", user.id).maybeSingle();
   if (sourceError || !source) return { error: "Không tìm thấy bộ từ của bạn." };
   const { data: cards, error: cardsError } = await supabase.from("cards")
-    .select("position, term, part_of_speech, ipa, definition_vi, definition_en, example_en, example_vi, synonyms, image_url, audio_url")
+    .select("position, term, part_of_speech, ipa, definition_vi, definition_en, example_en, example_vi, synonyms, antonyms, notes, image_url, audio_url")
     .eq("set_id", id).order("position");
   if (cardsError) return { error: "Không đọc được thẻ để nhân bản." };
   const { data: copy, error: copyError } = await supabase.from("study_sets").insert({

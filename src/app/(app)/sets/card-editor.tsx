@@ -7,22 +7,51 @@ import { addCard, updateCard } from "./card-actions";
 import type { CardRecord } from "./card-record";
 import type { CardInput } from "@/lib/vocab/card-schema";
 
-const empty: CardInput = { term: "", definition_vi: "", definition_en: "", part_of_speech: "", ipa: "", example_en: "", example_vi: "", synonyms: [] };
+const empty: CardInput = { term: "", definition_vi: "", definition_en: "", part_of_speech: "", ipa: "", example_en: "", example_vi: "", synonyms: [], antonyms: [], notes: "" };
+const inputClass = "focus-visible:ring-primary w-full rounded-2xl border-2 bg-background p-3 outline-none focus-visible:ring-2";
+
+/** Comma-separated word list. Keeps the raw text while typing so "a, " is not trimmed back to "a". */
+function ListField({ id, label, value, onChange }: { id: string; label: string; value: string[]; onChange: (value: string[]) => void }) {
+  const [text, setText] = useState(value.join(", "));
+  const [synced, setSynced] = useState(value);
+  if (synced !== value && synced.join(", ") !== value.join(", ")) {
+    // Filled from outside (dictionary lookup or reset after saving).
+    setSynced(value);
+    setText(value.join(", "));
+  }
+  return (
+    <div>
+      <label htmlFor={id} className="mb-1 block text-sm font-bold">{label} <span className="text-muted-foreground font-semibold">(cách nhau bằng dấu phẩy)</span></label>
+      <input
+        id={id}
+        lang="en"
+        value={text}
+        onChange={(event) => {
+          const next = event.target.value.split(/[,;]/).map((item) => item.trim()).filter(Boolean);
+          setText(event.target.value);
+          setSynced(next);
+          onChange(next);
+        }}
+        className={inputClass}
+      />
+    </div>
+  );
+}
 
 export function CardEditor({ setId, card, onDone }: { setId: string; card?: CardRecord; onDone?: () => void }) {
   const router = useRouter();
   const [input, setInput] = useState<CardInput>(card ? {
     term: card.term, definition_vi: card.definition_vi, definition_en: card.definition_en,
     part_of_speech: card.part_of_speech, ipa: card.ipa, example_en: card.example_en,
-    example_vi: card.example_vi, synonyms: card.synonyms,
+    example_vi: card.example_vi, synonyms: card.synonyms, antonyms: card.antonyms ?? [], notes: card.notes ?? "",
   } : empty);
   const termRef = useRef(card?.term ?? "");
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
 
-  function field(key: keyof Omit<CardInput, "synonyms">, label: string, placeholder = "") {
-    return <div><label htmlFor={`${card?.id ?? "new"}-${key}`} className="mb-1 block text-sm font-bold">{label}</label><input id={`${card?.id ?? "new"}-${key}`} value={input[key] ?? ""} onChange={(event) => { if (key === "term") termRef.current = event.target.value; setInput((old) => ({ ...old, [key]: event.target.value })); }} placeholder={placeholder} className="focus-visible:ring-primary w-full rounded-2xl border-2 bg-background p-3 outline-none focus-visible:ring-2" /></div>;
+  function field(key: Exclude<keyof CardInput, "synonyms" | "antonyms">, label: string, placeholder = "") {
+    return <div><label htmlFor={`${card?.id ?? "new"}-${key}`} className="mb-1 block text-sm font-bold">{label}</label><input id={`${card?.id ?? "new"}-${key}`} value={input[key] ?? ""} onChange={(event) => { if (key === "term") termRef.current = event.target.value; setInput((old) => ({ ...old, [key]: event.target.value })); }} placeholder={placeholder} className={inputClass} /></div>;
   }
 
   async function lookup() {
@@ -72,7 +101,13 @@ export function CardEditor({ setId, card, onDone }: { setId: string; card?: Card
     <form onSubmit={save} className="space-y-4 rounded-3xl border-2 bg-card p-5 shadow-[0_4px_0_var(--border)]">
       <div className="grid gap-4 sm:grid-cols-[1fr_auto] sm:items-end">{field("term", "Từ tiếng Anh")}<Button type="button" variant="secondary" disabled={pending} onClick={lookup}>Tra từ tự điền</Button></div>
       <div className="grid gap-4 sm:grid-cols-2">{field("definition_vi", "Nghĩa tiếng Việt")}{field("definition_en", "Nghĩa tiếng Anh")}{field("ipa", "Phiên âm IPA")}{field("part_of_speech", "Loại từ")}{field("example_en", "Ví dụ tiếng Anh")}{field("example_vi", "Ví dụ tiếng Việt")}</div>
-      <div><label htmlFor={`${card?.id ?? "new"}-synonyms`} className="mb-1 block text-sm font-bold">Từ đồng nghĩa (cách nhau bằng dấu phẩy)</label><input id={`${card?.id ?? "new"}-synonyms`} value={input.synonyms?.join(", ") ?? ""} onChange={(event) => setInput((old) => ({ ...old, synonyms: event.target.value.split(",").map((item) => item.trim()).filter(Boolean) }))} className="focus-visible:ring-primary w-full rounded-2xl border-2 bg-background p-3 outline-none focus-visible:ring-2" /></div>
+      <div className="grid gap-4 sm:grid-cols-2">
+        <ListField id={`${card?.id ?? "new"}-synonyms`} label="Từ đồng nghĩa" value={input.synonyms ?? []} onChange={(synonyms) => setInput((old) => ({ ...old, synonyms }))} />
+        <ListField id={`${card?.id ?? "new"}-antonyms`} label="Từ trái nghĩa" value={input.antonyms ?? []} onChange={(antonyms) => setInput((old) => ({ ...old, antonyms }))} />
+      </div>
+      <div>
+        <label htmlFor={`${card?.id ?? "new"}-notes`} className="mb-1 block text-sm font-bold">Ghi chú</label>
+        <textarea id={`${card?.id ?? "new"}-notes`} value={input.notes ?? ""} rows={2} maxLength={2000} placeholder="Cách dùng, lỗi hay gặp, mẹo nhớ..." onChange={(event) => setInput((old) => ({ ...old, notes: event.target.value }))} className={`${inputClass} resize-y`} /></div>
       {error ? <p role="alert" className="text-destructive text-sm">{error}</p> : null}
       {notice ? <p role="status" className="text-sm">{notice}</p> : null}
       <Button type="submit" disabled={pending}>{pending ? "Đang xử lý..." : card ? "Lưu thẻ" : "Thêm thẻ"}</Button>

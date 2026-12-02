@@ -66,7 +66,7 @@ async function SetDetail({ params }: { params: Promise<{ id: string }> }) {
     .select("id, owner_id, title, description, visibility").eq("id", id).maybeSingle();
   if (!set) notFound();
   const { data: cards, error } = await supabase.from("cards")
-    .select("id, position, term, definition_vi, definition_en, part_of_speech, ipa, example_en, example_vi, synonyms, image_url")
+    .select("id, position, term, definition_vi, definition_en, part_of_speech, ipa, example_en, example_vi, synonyms, antonyms, notes, image_url")
     .eq("set_id", id).order("position").order("created_at").order("id");
   const owner = set.owner_id === user!.id;
   const { data: folderRows } = owner

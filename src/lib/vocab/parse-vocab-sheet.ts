@@ -1,12 +1,14 @@
 import { cardTermKey } from "../ai/generated-card-data";
 import { cardSchema, type CardInput } from "./card-schema";
 
-type Column = "term" | "part_of_speech" | "ipa" | "definition_vi" | "definition_en" | "example_en" | "example_vi" | "synonyms";
+type Column = "term" | "part_of_speech" | "ipa" | "definition_vi" | "definition_en" | "example_en" | "example_vi" | "synonyms" | "antonyms" | "notes";
 
 export type VocabSheetResult = {
   cards: CardInput[];
   skipped: { row: number; reason: string }[];
   columns: Partial<Record<Column, string>>;
+  /** Headers of columns with no matching field: their values are kept in each card's notes. */
+  extraColumns: string[];
   title: string | null;
 };
 
@@ -25,7 +27,9 @@ function normalizeHeader(value: string) {
 
 // Specific labels come first: "English meaning" is not Vietnamese meaning.
 const headerAliases: [Column | null, RegExp][] = [
-  [null, /\b(stt|so thu tu|trai nghia|antonyms?|ghi chu|notes?|index|serial number)\b/],
+  [null, /\b(stt|so thu tu|index|serial number)\b/],
+  ["antonyms", /\b(trai nghia|antonyms?|opposites?)\b/],
+  ["notes", /\b(ghi chu|notes?|luu y)\b/],
   ["example_vi", /\b(dich vi du|vi du tieng viet|example translation|vietnamese example|example vi)\b/],
   ["example_en", /\b(vi du|examples?|example en)\b/],
   ["synonyms", /\b(dong nghia|synonyms?)\b/],
@@ -38,13 +42,26 @@ const headerAliases: [Column | null, RegExp][] = [
 ];
 const standaloneTerm = /^(tu|tu moi|tu vung|words?|terms?|vocabulary|phrases?|english word|word phrase|tu moi word phrase)$/;
 
+/** "a, b; c / d" as a de-duplicated word list. */
+function wordList(cell: unknown): string[] {
+  const words = new Map<string, string>();
+  for (const item of cellText(cell).split(/[,;/]/)) {
+    const value = clean(item);
+    const key = cardTermKey(value);
+    if (key && !words.has(key)) words.set(key, value);
+  }
+  return [...words.values()].slice(0, 30);
+}
+
 export function parseVocabRows(rows: unknown[][], detectHeader = true): VocabSheetResult {
-  const result: VocabSheetResult = { cards: [], skipped: [], columns: {}, title: null };
+  const result: VocabSheetResult = { cards: [], skipped: [], columns: {}, extraColumns: [], title: null };
+  let extras: { index: number; label: string }[] = [];
   let headerRow = -1;
   let positions: Partial<Record<Column, number>> = { term: 0, definition_vi: 1 };
   for (let i = 0; detectHeader && i < Math.min(rows.length, 10); i++) {
     const columns: VocabSheetResult["columns"] = {};
     const candidate: typeof positions = {};
+    const unmatched: typeof extras = [];
     let termIsExact = false;
     let ignored = 0;
     rows[i].forEach((cell, index) => {
@@ -52,6 +69,7 @@ export function parseVocabRows(rows: unknown[][], detectHeader = true): VocabShe
       const normalized = normalizeHeader(label);
       const match = headerAliases.find(([, alias]) => alias.test(normalized));
       if (match?.[0] === null) ignored++;
+      else if (label) unmatched.push({ index, label });
       const field = match?.[0];
       if (!field) return;
       const exactTerm = field === "term" && standaloneTerm.test(normalized);
@@ -69,6 +87,9 @@ export function parseVocabRows(rows: unknown[][], detectHeader = true): VocabShe
     headerRow = i;
     positions = candidate;
     result.columns = columns;
+    // A second "Ví dụ" or "Nghĩa" column lands here too, so no information is dropped.
+    extras = unmatched.filter(({ index }) => !Object.values(candidate).includes(index));
+    result.extraColumns = extras.map(({ label }) => label);
     if (!termOnly || ignored) break;
   }
   for (let i = 0; i < headerRow; i++) {
@@ -97,19 +118,19 @@ export function parseVocabRows(rows: unknown[][], detectHeader = true): VocabShe
         result.skipped.push({ row: i + 1, reason: "Thiếu nghĩa." });
         continue;
       }
-      const synonyms = new Map<string, string>();
-      for (const item of cellText(get("synonyms")).split(/[,;/]/)) {
-        const value = clean(item);
-        const key = cardTermKey(value);
-        if (key && !synonyms.has(key)) synonyms.set(key, value);
-      }
+      const notes = [
+        clean(get("notes")),
+        ...extras.map(({ index, label }) => clean(row[index]) && `${label}: ${clean(row[index])}`),
+      ].filter(Boolean).join("\n");
       const card = cardSchema.safeParse({
         term, definition_vi, definition_en,
         part_of_speech: clean(get("part_of_speech")) || undefined,
         ipa: cellText(get("ipa")) || undefined,
         example_en: clean(get("example_en")) || undefined,
         example_vi: clean(get("example_vi")) || undefined,
-        synonyms: [...synonyms.values()],
+        synonyms: wordList(get("synonyms")),
+        antonyms: wordList(get("antonyms")),
+        notes: notes || undefined,
       });
       if (card.success) {
         result.cards.push(card.data);

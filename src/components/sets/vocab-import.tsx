@@ -28,6 +28,8 @@ const COLUMN_LABELS: Record<string, string> = {
   example_en: "Ví dụ",
   example_vi: "Dịch ví dụ",
   synonyms: "Đồng nghĩa",
+  antonyms: "Trái nghĩa",
+  notes: "Ghi chú",
 };
 
 /**
@@ -293,7 +295,7 @@ function SeparatorGroup({ label, value, options, onChange, extra }: {
 
 const GUIDES = {
   excel: [
-    "Cột A là từ tiếng Anh, cột B là nghĩa. Có thể thêm cột Loại từ, Phát âm, Ví dụ, Từ đồng nghĩa (xem file mẫu).",
+    "Cột A là từ tiếng Anh, cột B là nghĩa. Có thể thêm cột Loại từ, Phát âm, Ví dụ, Dịch ví dụ, Từ đồng nghĩa, Từ trái nghĩa, Ghi chú (xem file mẫu). Cột khác được lưu vào ghi chú của thẻ.",
     "Lưu thành .xlsx hoặc .csv rồi tải lên. Hoặc bôi đen các cột, sao chép và dán vào tab Dán chữ.",
     "Kiểm tra bảng xem trước rồi bấm lưu.",
   ],
@@ -368,6 +370,9 @@ function Preview({ parsed, title, onTitle, showTitle, saving, onSave, onClear, a
               <span key={key} title={header} className="bg-primary/10 text-primary-edge rounded-full px-2 py-0.5 font-extrabold">{COLUMN_LABELS[key] ?? key}</span>
             ))
           : <span className="bg-muted rounded-full px-2 py-0.5 font-extrabold">Cột A là từ, cột B là nghĩa</span>}
+        {parsed.extraColumns?.map((header) => (
+          <span key={header} title="Lưu vào ghi chú của thẻ" className="bg-muted rounded-full px-2 py-0.5 font-extrabold">{header} → Ghi chú</span>
+        ))}
       </div>
 
       <div className="max-h-72 overflow-auto rounded-xl border">
@@ -376,7 +381,7 @@ function Preview({ parsed, title, onTitle, showTitle, saving, onSave, onClear, a
             <tr>
               <th className="px-3 py-2 font-extrabold">Từ</th>
               <th className="px-3 py-2 font-extrabold">Nghĩa</th>
-              <th className="hidden px-3 py-2 font-extrabold md:table-cell">Ví dụ</th>
+              <th className="hidden px-3 py-2 font-extrabold md:table-cell">Ví dụ và thông tin thêm</th>
             </tr>
           </thead>
           <tbody className="divide-y">
@@ -389,7 +394,12 @@ function Preview({ parsed, title, onTitle, showTitle, saving, onSave, onClear, a
                   ) : null}
                 </td>
                 <td className="px-3 py-2 align-top">{card.definition_vi || card.definition_en}</td>
-                <td lang="en" className="text-muted-foreground hidden px-3 py-2 align-top md:table-cell">{card.example_en}</td>
+                <td className="text-muted-foreground hidden space-y-0.5 px-3 py-2 align-top md:table-cell">
+                  {card.example_en ? <span lang="en" className="block">{card.example_en}</span> : null}
+                  {card.synonyms?.length ? <span lang="en" className="block text-xs"><b className="text-foreground">Đồng nghĩa:</b> {card.synonyms.join(", ")}</span> : null}
+                  {card.antonyms?.length ? <span lang="en" className="block text-xs"><b className="text-foreground">Trái nghĩa:</b> {card.antonyms.join(", ")}</span> : null}
+                  {card.notes ? <span className="block whitespace-pre-line text-xs"><b className="text-foreground">Ghi chú:</b> {card.notes}</span> : null}
+                </td>
               </tr>
             ))}
           </tbody>

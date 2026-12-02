@@ -10,7 +10,7 @@ import { Ipa } from "@/components/vocab/ipa-text";
 /**
  * Two-sided vocabulary card with a 3D flip (same technique as Watermelon's flip-card:
  * two faces rotated on Y with hidden backfaces). Front: word, part of speech, IPA, audio.
- * Back: meanings, example with translation, synonyms. The word is spoken when the card appears.
+ * Back: meanings, example with translation, synonyms and antonyms, notes. The word is spoken when the card appears.
  */
 export function FlipFlashcard({ card, flipped, onFlip, accent = "en-US", autoPlay = true }: {
   card: LessonCard;
@@ -21,6 +21,7 @@ export function FlipFlashcard({ card, flipped, onFlip, accent = "en-US", autoPla
 }) {
   const reduceMotion = useReducedMotion();
   const synonyms = card.synonyms?.filter(Boolean).slice(0, 5) ?? [];
+  const antonyms = card.antonyms?.filter(Boolean).slice(0, 5) ?? [];
 
   useEffect(() => {
     if (autoPlay) void playTts(card.term, { accent });
@@ -103,9 +104,10 @@ export function FlipFlashcard({ card, flipped, onFlip, accent = "en-US", autoPla
               {card.example_vi ? <p className="text-muted-foreground pl-6 text-sm">{card.example_vi}</p> : null}
             </div>
           ) : null}
-          {synonyms.length ? (
-            <div className="flex flex-wrap justify-center gap-1.5">
-              {synonyms.map((word) => (
+          {([["≈", "Đồng nghĩa", synonyms], ["≠", "Trái nghĩa", antonyms]] as const).map(([sign, label, words]) => words.length ? (
+            <div key={label} className="flex flex-wrap items-center justify-center gap-1.5">
+              <span title={label} aria-label={label} className="text-muted-foreground text-sm font-black">{sign}</span>
+              {words.map((word) => (
                 <button
                   key={word}
                   type="button"
@@ -117,7 +119,8 @@ export function FlipFlashcard({ card, flipped, onFlip, accent = "en-US", autoPla
                 </button>
               ))}
             </div>
-          ) : null}
+          ) : null)}
+          {card.notes ? <p className="text-muted-foreground max-w-sm text-xs font-semibold whitespace-pre-line">{card.notes}</p> : null}
         </div>
       </motion.div>
     </div>
