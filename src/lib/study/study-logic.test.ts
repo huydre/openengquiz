@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { matchesAnswer, gradeAttempt } from "./answer-matcher";
+import { gradeAttempt, matchesAnswer, matchesTerm } from "./answer-matcher";
 import { choiceOptions, falseStatement } from "./question-generator";
 import type { StudyCard } from "./study-types";
 
@@ -32,3 +32,20 @@ describe("question options", () => {
   });
 });
 
+
+describe("matchesTerm", () => {
+  it("accepts each slash alternative with any spacing", () => {
+    for (const answer of ["sceptical/ skeptical", "sceptical/skeptical", "sceptical / skeptical", "skeptical", "Sceptical"]) {
+      expect(matchesTerm(answer, "sceptical / skeptical")).toBe(true);
+    }
+    expect(matchesTerm("sceptic", "sceptical / skeptical")).toBe(false);
+  });
+
+  it("treats optional parentheses, hyphens and curly apostrophes leniently", () => {
+    expect(matchesTerm("sceptical", "(be) sceptical")).toBe(true);
+    expect(matchesTerm("be sceptical", "(be) sceptical")).toBe(true);
+    expect(matchesTerm("well known", "well-known")).toBe(true);
+    expect(matchesTerm("don’t mind", "don't mind")).toBe(true);
+    expect(matchesTerm("", "sceptical")).toBe(false);
+  });
+});

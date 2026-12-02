@@ -286,3 +286,11 @@ describe("fill answers and cloze", () => {
     });
   });
 });
+
+describe("isFillAnswerCorrect with alternative spellings", () => {
+  it("accepts either spelling of a slash term", () => {
+    expect(isFillAnswerCorrect("skeptical", "sceptical / skeptical")).toBe(true);
+    expect(isFillAnswerCorrect("sceptical/ skeptical", "sceptical / skeptical")).toBe(true);
+    expect(isFillAnswerCorrect("hopeful", "sceptical / skeptical")).toBe(false);
+  });
+});
