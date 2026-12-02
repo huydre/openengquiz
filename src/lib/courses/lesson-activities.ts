@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { termVariants } from "../study/answer-matcher";
 
 /**
  * Shared contract for `course_lessons.activity_content` (JSONB) and the
@@ -391,6 +392,11 @@ export function normalizeFillAnswer(value: string): string {
  * normalized phrase.
  */
 export function isFillAnswerCorrect(answer: string, term: string): boolean {
+  // "sceptical / skeptical" or "(be) sceptical": any accepted spelling counts.
+  return termVariants(term).some((variant) => matchesFillForm(answer, variant));
+}
+
+function matchesFillForm(answer: string, term: string): boolean {
   const given = normalizeFillAnswer(answer);
   const expected = normalizeFillAnswer(term);
   if (!given || !expected) return false;
